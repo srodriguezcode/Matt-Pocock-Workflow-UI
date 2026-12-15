@@ -278,23 +278,69 @@ describe('Decision and Map Starts', () => {
 
 describe('Architecture Start', () => {
   const target = { kind: 'architecture' } as const;
+  const review = `${WT}/architecture`;
+  const architecture = (fields: Partial<PlanInput> = {}) =>
+    plan({ sky: sky({}), target, option: undefined, ...fields });
 
-  it('runs the skill in the main checkout with no star, no claim and one step', () => {
-    const p = plan({ sky: sky({}), target, option: undefined });
+  it("runs the skill in a detached worktree at origin's default branch, with no claim", () => {
+    const p = architecture();
     expect(p).toMatchObject({
       target,
       skill: '/improve-codebase-architecture',
-      base: null,
+      base: { branch: 'main', source: 'default', systemId: null },
       branch: null,
-      worktree: null,
+      worktree: review,
       reuse: { branch: false, worktree: false },
-      cwd: '/code/app',
-      command: 'cd /code/app && claude "/improve-codebase-architecture"',
+      cwd: review,
+      command: `cd ${review} && claude "/improve-codebase-architecture"`,
       claims: [],
     });
-    expect(p.steps.map((step) => [step.key, step.action])).toEqual([
-      ['terminal', { code: 'open-tab' }],
+    expect(p.steps.map((s) => [s.key, s.action, s.commands])).toEqual([
+      [
+        'base',
+        { code: 'check-base', branch: 'main' },
+        ['git ls-remote --exit-code --heads origin main'],
+      ],
+      ['fetch', { code: 'fetch' }, ['git fetch origin']],
+      [
+        'worktree',
+        { code: 'worktree-detach', base: 'main' },
+        [`git worktree add --detach ${review} origin/main`],
+      ],
+      ['terminal', { code: 'open-tab' }, [expect.stringContaining('osascript -e')]],
     ]);
+  });
+
+  it("takes the repo's Base before origin's default branch", () => {
+    const p = architecture({ repo: repo({ baseBranch: 'develop' }) });
+    expect(p.base).toEqual({ branch: 'develop', source: 'repo', systemId: null });
+  });
+
+  it('takes the picked Base over the repo Base', () => {
+    const p = architecture({ repo: repo({ baseBranch: 'develop' }), base: 'release' });
+    expect(p.base).toEqual({ branch: 'release', source: 'override', systemId: null });
+    expect(p.steps.find((s) => s.key === 'worktree')?.commands).toEqual([
+      `git worktree add --detach ${review} origin/release`,
+    ]);
+  });
+
+  it('refuses a Base that origin lacks', () => {
+    const result = planStart(input({ sky: sky({}), target, option: undefined, base: 'gone' }));
+    expect(result).toEqual({ ok: false, reason: { code: 'base-missing', branch: 'gone' } });
+  });
+
+  it('resets the existing review worktree to the Base instead of adding one', () => {
+    const p = architecture({ base: 'develop', local: { branches: [], worktrees: [review] } });
+    expect(p.reuse).toEqual({ branch: false, worktree: true });
+    expect(p.steps.find((s) => s.key === 'worktree')).toEqual({
+      key: 'worktree',
+      action: { code: 'worktree-reset', base: 'develop' },
+      commands: [
+        `git -C ${review} reset --hard`,
+        `git -C ${review} clean -fd`,
+        `git -C ${review} checkout --detach origin/develop`,
+      ],
+    });
   });
 });
 
@@ -350,5 +396,63 @@ describe('.scratch/ Starts', () => {
     expect(plan({ sky: withMap, target: { kind: 'decision', id: 'board/02' } }).skill).toBe(
       `/wayfinder ${root}/map.md ${root}/issues/02.md`,
     );
+  });
+});
+
+describe('New session Start', () => {
+  /** Unlinked, so the line shows only what the box and the skill add. */
+  const session = (fields: { prompt?: string; skill?: 'to-spec' }) =>
+    plan({
+      sky: sky({}),
+      target: { kind: 'session', key: 'k1', ...fields },
+      option: undefined,
+      link: null,
+    });
+
+  it('links the session to the board by its key and first line', () => {
+    const target = { kind: 'session', key: 'k1', prompt: 'Add dark mode' } as const;
+    const p = plan({ sky: sky({}), target, option: undefined });
+    expect(p.command).toBe(
+      `cd /code/app && UAW_TARGET='repo=%2Fcode%2Fapp&kind=session&key=k1&title=Add+dark+mode' claude ${SETTINGS} "Add dark mode"`,
+    );
+  });
+
+  it('opens plain claude in the main checkout when the box is empty and no skill is picked', () => {
+    const p = session({});
+    expect(p).toMatchObject({
+      skill: '',
+      base: null,
+      branch: null,
+      worktree: null,
+      cwd: '/code/app',
+      command: 'cd /code/app && claude',
+      claims: [],
+    });
+    expect(p.steps.map((step) => [step.key, step.action])).toEqual([
+      ['terminal', { code: 'open-tab' }],
+    ]);
+  });
+
+  it('sends the text alone as the first message', () => {
+    expect(session({ prompt: 'Add dark mode' }).command).toBe(
+      'cd /code/app && claude "Add dark mode"',
+    );
+  });
+
+  it('puts the skill before the text', () => {
+    expect(session({ prompt: 'Add dark mode', skill: 'to-spec' }).command).toBe(
+      'cd /code/app && claude "/to-spec Add dark mode"',
+    );
+    expect(session({ skill: 'to-spec' }).command).toBe('cd /code/app && claude "/to-spec"');
+  });
+
+  it('escapes quotes, $ and backticks in the text', () => {
+    expect(session({ prompt: 'say "hi" to $USER and `whoami` \\ ok' }).command).toBe(
+      'cd /code/app && claude "say \\"hi\\" to \\$USER and \\`whoami\\` \\\\ ok"',
+    );
+  });
+
+  it('treats a blank box as empty', () => {
+    expect(session({ prompt: '  \n ' }).command).toBe('cd /code/app && claude');
   });
 });

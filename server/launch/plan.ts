@@ -1,7 +1,14 @@
 import { join } from 'node:path';
 import type { BranchesResponse } from '@contract/api';
 import type { StartSkill } from '@contract/gap';
-import type { LaunchPlan, LaunchTarget, PlanResult, PlanStep, StartOption } from '@contract/launch';
+import type {
+  LaunchPlan,
+  LaunchTarget,
+  PlanResult,
+  PlanStep,
+  SessionTarget,
+  StartOption,
+} from '@contract/launch';
 import type { RepoConfig } from '@contract/repo';
 import type { Runtime } from '@contract/runtime';
 import type { IssueRef, Sky } from '@contract/sky';
@@ -13,9 +20,11 @@ import {
   sessionCommand,
   show,
   worktreeAdd,
+  worktreeDetach,
+  worktreeReset,
   type SessionLink,
 } from './commands.ts';
-import { encodeTarget } from '#server/session/target.ts';
+import { encodeTarget, linkedTarget, newSessionLine } from '#server/session/target.ts';
 import { ticketsOf } from '#server/sky/frontier.ts';
 import { splitPrompt } from './split.ts';
 import { tmuxName, tmuxOpen } from './tmux.ts';
@@ -43,10 +52,19 @@ export interface PlanInput {
   };
 }
 
+/** What a Start in the main checkout reads. It needs no Sky and claims nothing. */
+type CheckoutInput = Pick<PlanInput, 'repo' | 'target' | 'link' | 'runtime'>;
+
+/** A new session on the repo: plain `claude`, or its first line. The board follows it like a star's. */
+export function planSession(input: CheckoutInput & { target: SessionTarget }): PlanResult {
+  return mainCheckout(input, noClaims, newSessionLine(input.target));
+}
+
 export function planStart(input: PlanInput): PlanResult {
   const { sky, target, option } = input;
+  if (target.kind === 'session') return planSession({ ...input, target });
   if (target.kind === 'architecture') {
-    return mainCheckout(input, [], '/improve-codebase-architecture');
+    return architectureWorktree(input);
   }
   if (!option) return { ok: false, reason: { code: 'gone' } };
   if (!option.enabled) return { ok: false, reason: option.reason };
@@ -58,13 +76,16 @@ export function planStart(input: PlanInput): PlanResult {
   const arg = input.commands.skillArg;
   const wayfinder = (...refs: IssueRef[]) =>
     `/wayfinder ${refs.map((ref) => arg(ref, 'wayfinder')).join(' ')}`;
-  if (target.kind === 'map' && system) return mainCheckout(input, [], wayfinder(system));
+  if (target.kind === 'map' && system) return mainCheckout(input, noClaims, wayfinder(system));
   if (target.kind === 'split' && system) {
     const prompt = splitPrompt(input.repo, sky, system);
-    return mainCheckout(input, [], `/to-tickets ${arg(system, 'to-tickets')}`, prompt);
+    return mainCheckout(input, noClaims, `/to-tickets ${arg(system, 'to-tickets')}`, prompt);
+  }
+  if (target.kind === 'triage' && ticket) {
+    return mainCheckout(input, noClaims, `/triage ${arg(ticket, 'triage')}`);
   }
   if (target.kind === 'decision' && ticket && map) {
-    return mainCheckout(input, [ticket], wayfinder(map, ticket));
+    return mainCheckout(input, claimed(input, [ticket], []), wayfinder(map, ticket));
   }
   if (target.kind === 'system' && system) {
     return inWorktree(
@@ -85,13 +106,13 @@ export function planStart(input: PlanInput): PlanResult {
   return { ok: false, reason: { code: 'nothing-to-start' } };
 }
 
-function tmuxFor(input: PlanInput): string | null {
+function tmuxFor(input: CheckoutInput): string | null {
   if (input.runtime !== 'container') return null;
   return tmuxName(input.repo.path, input.target);
 }
 
 function commandFor(
-  input: PlanInput,
+  input: CheckoutInput,
   cwd: string,
   skill: string,
   prompt: string | null = null,
@@ -99,9 +120,16 @@ function commandFor(
   return sessionCommand(cwd, skill, sessionLink(input), prompt);
 }
 
+interface Claimed {
+  ids: string[];
+  steps: PlanStep[];
+}
+
+const noClaims: Claimed = { ids: [], steps: [] };
+
 function mainCheckout(
-  input: PlanInput,
-  claims: IssueRef[],
+  input: CheckoutInput,
+  claims: Claimed,
   skill: string,
   prompt: string | null = null,
 ): PlanResult {
@@ -118,8 +146,8 @@ function mainCheckout(
     cwd,
     command,
     tmux,
-    claims: claims.map((c) => c.id),
-    steps: [...claimSteps(input, claims, []), terminalStep(command, tmux)],
+    claims: claims.ids,
+    steps: [...claims.steps, terminalStep(command, tmux)],
   };
   return { ok: true, plan };
 }
@@ -130,11 +158,9 @@ function inWorktree(
   claims: IssueRef[],
   skill: string,
 ): PlanResult {
-  const { sky, repo, local } = input;
+  const { repo, local } = input;
   const base = resolveBase(input, star);
-  if (!input.origin.branches.includes(base.branch)) {
-    return { ok: false, reason: { code: 'base-missing', branch: base.branch } };
-  }
+  if (!input.origin.branches.includes(base.branch)) return baseMissing(base.branch);
   const branch = `${prefixFor(repo, star)}/${input.commands.branchSlug(star)}`;
   const worktree = join(worktreeDir(repo), branch);
   const reuse = {
@@ -143,11 +169,6 @@ function inWorktree(
   };
   const command = commandFor(input, worktree, skill);
   const tmux = tmuxFor(input);
-  const baseStep: PlanStep = {
-    key: 'base',
-    action: { code: 'check-base', branch: base.branch },
-    commands: [show(baseCheck(base.branch))],
-  };
   const worktreeStep: PlanStep = reuse.worktree
     ? { key: 'worktree', action: { code: 'worktree-resume', branch }, commands: [] }
     : {
@@ -169,8 +190,8 @@ function inWorktree(
     tmux,
     claims: claims.map((c) => c.id),
     steps: [
-      ...claimSteps(input, claims, [baseStep]),
-      { key: 'fetch', action: { code: 'fetch' }, commands: [show(fetchOrigin)] },
+      ...claimed(input, claims, [baseStep(base.branch)]).steps,
+      fetchStep,
       ...(input.runtime === 'container' ? [pruneStep] : []),
       worktreeStep,
       terminalStep(command, tmux),
@@ -179,16 +200,74 @@ function inWorktree(
   return { ok: true, plan };
 }
 
-function sessionLink({ link, repo, target }: PlanInput): SessionLink | null {
-  if (!link || target.kind === 'architecture') return null;
-  return { settingsPath: link.settingsPath, target: encodeTarget({ repo: repo.path, target }) };
+/** One fixed worktree, detached at the Base, so the review never moves the main checkout. */
+function architectureWorktree(input: PlanInput): PlanResult {
+  const base = resolveBase(input, null);
+  if (!input.origin.branches.includes(base.branch)) return baseMissing(base.branch);
+  const skill = '/improve-codebase-architecture';
+  const worktree = join(worktreeDir(input.repo), 'architecture');
+  const reuse = input.local.worktrees.includes(worktree);
+  const command = commandFor(input, worktree, skill);
+  const tmux = tmuxFor(input);
+  const worktreeStep: PlanStep = reuse
+    ? {
+        key: 'worktree',
+        action: { code: 'worktree-reset', base: base.branch },
+        commands: worktreeReset(worktree, base.branch).map(show),
+      }
+    : {
+        key: 'worktree',
+        action: { code: 'worktree-detach', base: base.branch },
+        commands: [show(worktreeDetach(worktree, base.branch))],
+      };
+  const plan: LaunchPlan = {
+    target: input.target,
+    skill,
+    base,
+    branch: null,
+    worktree,
+    reuse: { branch: false, worktree: reuse },
+    cwd: worktree,
+    command,
+    tmux,
+    claims: [],
+    steps: [baseStep(base.branch), fetchStep, worktreeStep, terminalStep(command, tmux)],
+  };
+  return { ok: true, plan };
 }
 
-function claimSteps(input: PlanInput, claims: IssueRef[], beforeClaim: PlanStep[]): PlanStep[] {
-  if (claims.length === 0) return beforeClaim;
-  const handles = claims.map((c) => c.handle);
+function baseMissing(branch: string): PlanResult {
+  return { ok: false, reason: { code: 'base-missing', branch } };
+}
+
+function baseStep(branch: string): PlanStep {
+  return {
+    key: 'base',
+    action: { code: 'check-base', branch },
+    commands: [show(baseCheck(branch))],
+  };
+}
+
+const fetchStep: PlanStep = {
+  key: 'fetch',
+  action: { code: 'fetch' },
+  commands: [show(fetchOrigin)],
+};
+
+function sessionLink({ link, repo, target }: CheckoutInput): SessionLink | null {
+  const linked = linkedTarget(target);
+  if (!link || !linked) return null;
+  return {
+    settingsPath: link.settingsPath,
+    target: encodeTarget({ repo: repo.path, target: linked }),
+  };
+}
+
+function claimed(input: PlanInput, claims: IssueRef[], beforeClaim: PlanStep[]): Claimed {
   const ids = claims.map((c) => c.id);
-  return [
+  if (claims.length === 0) return { ids, steps: beforeClaim };
+  const handles = claims.map((c) => c.handle);
+  const steps: PlanStep[] = [
     {
       key: 'reread',
       action: { code: 'reread', handles },
@@ -201,6 +280,7 @@ function claimSteps(input: PlanInput, claims: IssueRef[], beforeClaim: PlanStep[
       commands: ids.map((id) => input.commands.claim(id)),
     },
   ];
+  return { ids, steps };
 }
 
 function terminalStep(command: string, tmux: string | null): PlanStep {
@@ -216,15 +296,17 @@ function terminalStep(command: string, tmux: string | null): PlanStep {
 
 const pruneStep: PlanStep = { key: 'prune', action: { code: 'prune' }, commands: [] };
 
-function resolveBase(input: PlanInput, star: IssueRef): NonNullable<LaunchPlan['base']> {
+function resolveBase(input: PlanInput, star: IssueRef | null): NonNullable<LaunchPlan['base']> {
   const { sky, repo } = input;
   if (input.base) return { branch: input.base, source: 'override', systemId: null };
   const bySystem = new Map(sky.systems.map((s) => [s.id, s]));
-  const ticket = sky.tickets.find((t) => t.id === star.id);
-  let system = bySystem.get(ticket ? (ticket.systemId ?? '') : star.id);
-  while (system) {
-    if (system.base) return { branch: system.base, source: 'system', systemId: system.id };
-    system = bySystem.get(system.parentId ?? '');
+  if (star) {
+    const ticket = sky.tickets.find((t) => t.id === star.id);
+    let system = bySystem.get(ticket ? (ticket.systemId ?? '') : star.id);
+    while (system) {
+      if (system.base) return { branch: system.base, source: 'system', systemId: system.id };
+      system = bySystem.get(system.parentId ?? '');
+    }
   }
   if (repo.baseBranch) return { branch: repo.baseBranch, source: 'repo', systemId: null };
   return { branch: input.origin.defaultBranch, source: 'default', systemId: null };

@@ -56,6 +56,11 @@ describe('placeSessions', () => {
     ]);
   });
 
+  it('puts a triage Session on its Untriaged ticket', () => {
+    const placed = placeSessions(sky([ticket('1')]), [session('a', 'triage', '1')]);
+    expect(shape(placed)).toEqual([['1', 'a', null]]);
+  });
+
   it('leaves out a Session whose target is not on the sky', () => {
     expect(placeSessions(sky([ticket('1')]), [session('a', 'ticket', '9')]).size).toBe(0);
   });
@@ -111,5 +116,14 @@ describe('placeSessions', () => {
         ['2', 'm', null],
       ]);
     });
+  });
+});
+
+describe('placeSessions with a new session', () => {
+  it('puts it on no star', () => {
+    const fresh = session('n', 'ticket', '1', {
+      target: { kind: 'session', key: 'k1', title: '' },
+    });
+    expect(placeSessions(sky([ticket('1')]), [fresh]).size).toBe(0);
   });
 });

@@ -27,7 +27,6 @@ describe('English wording of Start reasons', () => {
         'gated: #602 blocks Scheduled sweeps',
       ],
       [{ code: 'ready-for-human' }, "ready-for-human: yours, not an agent's"],
-      [{ code: 'no-readiness' }, 'no readiness label'],
       [{ code: 'no-decision-frontier' }, 'no decision frontier'],
       [{ code: 'no-tickets' }, 'no tickets yet'],
       [{ code: 'spent' }, 'every ticket is closed'],
@@ -84,6 +83,11 @@ describe('English wording of plan steps', () => {
         { code: 'worktree-new', branch: 'feature/613', base: 'main' },
         'Worktree feature/613 off origin/main',
       ],
+      [
+        { code: 'worktree-detach', base: 'main' },
+        'Architecture worktree at origin/main, no branch',
+      ],
+      [{ code: 'worktree-reset', base: 'main' }, 'Reset the architecture worktree to origin/main'],
       [{ code: 'open-tab' }, 'Open an iTerm2 tab'],
     ];
     expect(cases.map(([action]) => word(codes.stepActions, action))).toEqual(

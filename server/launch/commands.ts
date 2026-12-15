@@ -20,6 +20,18 @@ export function worktreeAdd(path: string, branch: string, base: string | null): 
   return { command: 'git', args: ['worktree', 'add', path, ...from] };
 }
 
+export const worktreeDetach = (path: string, base: string): Cmd => ({
+  command: 'git',
+  args: ['worktree', 'add', '--detach', path, `origin/${base}`],
+});
+
+/** Drops tracked edits and untracked files, keeping ignored ones such as `node_modules`. */
+export const worktreeReset = (path: string, base: string): Cmd[] => [
+  { command: 'git', args: ['-C', path, 'reset', '--hard'] },
+  { command: 'git', args: ['-C', path, 'clean', '-fd'] },
+  { command: 'git', args: ['-C', path, 'checkout', '--detach', `origin/${base}`] },
+];
+
 export const worktreeRemove = (path: string): Cmd => ({
   command: 'git',
   args: ['worktree', 'remove', '--force', path],
@@ -100,8 +112,8 @@ export interface SessionLink {
 }
 
 /**
- * The tab's line, `cd <dir> && claude "<skill>"`. Linked, it adds the target env var, `--settings`
- * and `BOARD_PROMPT`. `prompt` follows that, linked or not.
+ * The tab's line, `cd <dir> && claude "<skill>"`, or plain `claude` when `skill` is empty. Linked,
+ * it adds the target env var, `--settings` and `BOARD_PROMPT`. `prompt` follows that, linked or not.
  */
 export function sessionCommand(
   cwd: string,
@@ -109,7 +121,7 @@ export function sessionCommand(
   link: SessionLink | null = null,
   prompt: string | null = null,
 ): string {
-  const quoted = `"${skill.replace(/["\\$`]/g, '\\$&')}"`;
+  const quoted = skill ? ` "${skill.replace(/["\\$`]/g, '\\$&')}"` : '';
   const system = [link ? BOARD_PROMPT : null, prompt].filter((line) => line !== null).join(' ');
   const flags = [
     ...(link ? ['--settings', link.settingsPath] : []),
@@ -117,5 +129,5 @@ export function sessionCommand(
   ];
   const claude = commandLine('claude', flags);
   const env = link ? `${TARGET_ENV}=${commandLine('', [link.target]).trimStart()} ` : '';
-  return `${commandLine('cd', [cwd])} && ${env}${claude} ${quoted}`;
+  return `${commandLine('cd', [cwd])} && ${env}${claude}${quoted}`;
 }

@@ -89,6 +89,7 @@ const skillEffects: StartSkillNames = {
   'implement-parallel': 'Start on a Frontier system has nothing to run.',
   wayfinder: 'Start on a decision or the Map has nothing to run.',
   'to-tickets': 'Start on a Split frontier Spec has nothing to run.',
+  triage: 'Start on an Untriaged ticket or Spec has nothing to run.',
   'improve-codebase-architecture': 'The architecture review has nothing to run.',
 };
 
@@ -136,7 +137,9 @@ const startLabels: StartLabelWording = {
   map: () => 'Start the map',
   system: ({ count }) => `Start all ${count}`,
   split: () => 'Split into tickets',
+  triage: () => 'Triage',
   architecture: () => 'Review architecture',
+  session: () => 'New session',
 };
 
 const startReasons: StartReasonWording = {
@@ -148,7 +151,6 @@ const startReasons: StartReasonWording = {
   'blocked-by': ({ blockers, outside }) => `blocked by ${list([...blockers, ...outside])}`,
   gated: ({ blockers, system }) => `gated: ${list(blockers)} blocks ${system}`,
   'ready-for-human': () => "ready-for-human: yours, not an agent's",
-  'no-readiness': () => 'no readiness label',
   'no-decision-frontier': () => 'no decision frontier',
   'no-tickets': () => 'no tickets yet',
   spent: () => 'every ticket is closed',
@@ -163,6 +165,7 @@ const startReasons: StartReasonWording = {
     `${handle} is blocked from outside by ${list(blockers)}`,
   'not-frontier-system': () => 'not a Frontier system',
   splitting: () => 'a Session is splitting it now',
+  triaging: () => 'a Session is triaging it now',
   gap: ({ problem }) => `Gap: ${word(gapTitles, problem)}`,
 };
 
@@ -185,6 +188,8 @@ const stepActions: StepActionWording = {
   'worktree-resume': ({ branch }) => `Resume in the existing ${branch} worktree`,
   'worktree-on-branch': ({ branch }) => `Worktree on the existing ${branch} branch`,
   'worktree-new': ({ branch, base }) => `Worktree ${branch} off origin/${base}`,
+  'worktree-detach': ({ base }) => `Architecture worktree at origin/${base}, no branch`,
+  'worktree-reset': ({ base }) => `Reset the architecture worktree to origin/${base}`,
   prune: () => 'Remove the worktrees of closed tickets',
   'open-tab': () => 'Open an iTerm2 tab',
   'open-tmux': ({ name }) => `Open tmux session ${name}`,
