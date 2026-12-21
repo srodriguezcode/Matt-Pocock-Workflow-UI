@@ -18,7 +18,7 @@ import { sessionSettingsPath, writeSessionSettings } from './session/settings-fi
 
 const port = Number(process.env['PORT'] ?? 4200);
 const dev = process.env['DEV'] === '1';
-const devUiPort = dev ? Number(process.env['UAW_FE_PORT'] ?? 4200) : null;
+const devUiPort = dev ? Number(process.env['FE_PORT'] ?? 4200) : null;
 const noOpen = process.argv.includes('--no-open');
 const distRoot = join(import.meta.dirname, '..', 'dist');
 const home = homedir();

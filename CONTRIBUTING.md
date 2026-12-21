@@ -11,7 +11,7 @@ nvm use          # Node 24, from .nvmrc
 npm ci           # also points git at the pre-commit hook
 ```
 
-`npm run dev` runs the API on port 8000 under `node --watch` and `ng serve` on 4200, which proxies `/api` to it. Both reload on change. To use other ports, set `UAW_BE_PORT` and `UAW_FE_PORT`.
+`npm run dev` runs the API on port 8000 under `node --watch` and `ng serve` on 4200, which proxies `/api` to it. Both reload on change. To use other ports, set `BE_PORT` and `FE_PORT`.
 
 ## Where work comes from
 

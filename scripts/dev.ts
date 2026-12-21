@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 
-const fePort = process.env['UAW_FE_PORT'] ?? '4200';
-const bePort = process.env['UAW_BE_PORT'] ?? '8000';
-const env = { ...process.env, UAW_FE_PORT: fePort, UAW_BE_PORT: bePort };
+const fePort = process.env['FE_PORT'] ?? '4200';
+const bePort = process.env['BE_PORT'] ?? '8000';
+const env = { ...process.env, FE_PORT: fePort, BE_PORT: bePort };
 
 const children = new Map<string, ChildProcess>([
   [
