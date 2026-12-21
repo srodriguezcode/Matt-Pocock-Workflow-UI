@@ -10,9 +10,9 @@ export interface GuardRequest {
 /** Paths a Session's hooks post to. A hook sends no Origin, and a browser's POST always does. */
 const HOOK_PATHS = [HOOK_PATH, REWAKE_PATH];
 
-/** True when `req` may reach `/api`. Under `dev`, port 4200 is also allowed: `ng serve` proxies `/api` with the browser's own Host/Origin. */
-export function allowRequest(port: number, dev: boolean, req: GuardRequest): boolean {
-  const ports = dev ? [port, 4200] : [port];
+/** True when `req` may reach `/api`. A non-null `devUiPort` is also allowed: `ng serve` proxies `/api` with the browser's own Host/Origin. */
+export function allowRequest(port: number, devUiPort: number | null, req: GuardRequest): boolean {
+  const ports = devUiPort === null ? [port] : [port, devUiPort];
   const names = ['localhost', '127.0.0.1'];
   if (!hostAllowed(req.host, names, ports)) return false;
   if (req.method === 'GET' || req.method === 'HEAD') return true;

@@ -18,6 +18,7 @@ import { sessionSettingsPath, writeSessionSettings } from './session/settings-fi
 
 const port = Number(process.env['PORT'] ?? 4200);
 const dev = process.env['DEV'] === '1';
+const devUiPort = dev ? Number(process.env['UAW_FE_PORT'] ?? 4200) : null;
 const noOpen = process.argv.includes('--no-open');
 const distRoot = join(import.meta.dirname, '..', 'dist');
 const home = homedir();
@@ -55,7 +56,7 @@ const deps: Deps = {
 const server = createServer((req, res) => {
   if (req.url?.startsWith('/api/')) {
     if (
-      !allowRequest(port, dev, {
+      !allowRequest(port, devUiPort, {
         method: req.method ?? 'GET',
         path: new URL(req.url, 'http://localhost').pathname,
         host: req.headers.host,
