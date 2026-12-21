@@ -1,14 +1,18 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 
+const fePort = process.env['FE_PORT'] ?? '4200';
+const bePort = process.env['BE_PORT'] ?? '8000';
+const env = { ...process.env, FE_PORT: fePort, BE_PORT: bePort };
+
 const children = new Map<string, ChildProcess>([
   [
     'server',
     spawn('node', ['--watch', 'server/main.ts'], {
       stdio: 'inherit',
-      env: { ...process.env, PORT: '8000', DEV: '1' },
+      env: { ...env, PORT: bePort, DEV: '1' },
     }),
   ],
-  ['ng', spawn('node_modules/.bin/ng', ['serve', '--port', '4200'], { stdio: 'inherit' })],
+  ['ng', spawn('node_modules/.bin/ng', ['serve', '--port', fePort], { stdio: 'inherit', env })],
 ]);
 
 let stopping = false;

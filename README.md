@@ -105,7 +105,7 @@ On the first run, add a repo: give the path of a local checkout with a GitHub `o
 To work on the board itself:
 
 ```sh
-npm run dev     # API on 8000 with live reload, the app on 4200
+npm run dev     # API on 8000 with live reload, the app on 4200 (override: BE_PORT, FE_PORT)
 npm run check   # every check. It is also the pre-commit hook
 npm run legend  # draws the README's sky icons again
 ```
