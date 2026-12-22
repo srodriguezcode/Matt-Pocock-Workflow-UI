@@ -267,5 +267,5 @@ You can also edit the settings by hand in `~/.config/ui-agent-workflow/config.js
 ---
 
 <p align="center">
-  <sub>MIT licensed · <a href="CONTRIBUTING.md">Contributing</a> · <a href="CODE_OF_CONDUCT.md">Code of Conduct</a></sub>
+  <sub><a href="LICENSE">MITNC-1.0 licensed</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="CODE_OF_CONDUCT.md">Code of Conduct</a></sub>
 </p>
