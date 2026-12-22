@@ -216,6 +216,33 @@ describe('the Cost of a Build ticket', () => {
     expect(reading.tokens.input).toBe(1000);
   });
 
+  it('holds one transcript open at a time, however many there are', async () => {
+    const cwd = '/code/uaw.worktrees/feature/42';
+    let open = 0;
+    let most = 0;
+    class CountingFs extends FakeFs {
+      override async *lines(path: string): AsyncGenerator<string> {
+        most = Math.max(most, ++open);
+        try {
+          for await (const line of super.lines(path)) {
+            await Promise.resolve();
+            yield line;
+          }
+        } finally {
+          open--;
+        }
+      }
+    }
+    const fs = new CountingFs({
+      ...ticket42(),
+      ...session('one', cwd),
+      ...session('two', cwd),
+    });
+    const reading = await costOf(fs, '42');
+    expect(reading.sessions).toBe(4);
+    expect(most).toBe(1);
+  });
+
   it('counts a message a forked Session copied once, and not its turn again', async () => {
     const cwd = '/code/uaw.worktrees/feature/42';
     const original = Object.values(session('aaaa', cwd)).join('');

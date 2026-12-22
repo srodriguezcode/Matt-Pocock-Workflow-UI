@@ -16,6 +16,12 @@ export class FakeFs implements FileSystem {
     return this.files.get(path) ?? null;
   }
 
+  async *lines(path: string): AsyncGenerator<string> {
+    const text = await this.read(path);
+    if (text === null) throw new Error(`ENOENT: ${path}`);
+    yield* text.split('\n');
+  }
+
   async readBytes(path: string): Promise<Uint8Array | null> {
     const text = this.files.get(path);
     return text === undefined ? null : new TextEncoder().encode(text);

@@ -1,5 +1,7 @@
+import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { splitLines } from './lines.ts';
 
 export interface DirEntry {
   name: string;
@@ -9,6 +11,8 @@ export interface DirEntry {
 /** The filesystem calls config and `.scratch/` need, so tests can fake them. `list` follows symlinks. */
 export interface FileSystem {
   read(path: string): Promise<string | null>;
+  /** For files too big to hold whole. Unlike `read`, a missing file throws. */
+  lines(path: string): AsyncIterable<string>;
   /** `null` for a missing path or a directory. */
   readBytes(path: string): Promise<Uint8Array | null>;
   write(path: string, text: string): Promise<void>;
@@ -28,6 +32,9 @@ export const nodeFs: FileSystem = {
       if (isMissing(error)) return null;
       throw error;
     }
+  },
+  lines(path) {
+    return splitLines(createReadStream(path, { encoding: 'utf8', highWaterMark: 1024 * 1024 }));
   },
   async readBytes(path) {
     try {

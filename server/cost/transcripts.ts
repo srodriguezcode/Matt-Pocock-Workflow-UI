@@ -26,6 +26,7 @@ interface Line {
 
 interface Raw {
   id: string;
+  cwd: string | undefined;
   lines: Line[];
   subagents: Line[];
 }
@@ -44,15 +45,11 @@ export async function readSessions(
       .filter((d) => d.dir && (d.name === checkout || d.name.startsWith(`${worktrees}-`)))
       .map((d) => transcriptsIn(fs, join(root, d.name))),
   );
-  const raws = await Promise.all(
-    paths
-      .flat()
-      .sort()
-      .map((path) => readRaw(fs, path)),
-  );
   const seen = new Set<string>();
   const sessions: Session[] = [];
-  for (const raw of raws) {
+  /** One file at a time, because a busy repo has gigabytes of transcripts and all at once runs out of heap. */
+  for (const path of paths.flat().sort()) {
+    const raw = await readRaw(fs, path);
     const session = raw && toSession(raw, context, seen);
     if (session) sessions.push(session);
   }
@@ -78,14 +75,38 @@ async function transcriptsIn(fs: FileSystem, dir: string): Promise<string[]> {
 }
 
 async function readRaw(fs: FileSystem, path: string): Promise<Raw | null> {
-  const text = await tryRead(() => fs.read(path));
-  if (text === null) return null;
   const id = basename(path, '.jsonl');
-  const subagentFiles = await transcriptsIn(fs, join(dirname(path), id, 'subagents'));
-  const subagents = await Promise.all(
-    subagentFiles.sort().map(async (file) => parseLines(await tryRead(() => fs.read(file)))),
-  );
-  return { id, lines: parseLines(text), subagents: subagents.flat() };
+  const main = await tryRead(() => readLines(fs, path));
+  if (main === null) return null;
+  const subagents: Line[] = [];
+  for (const file of (await transcriptsIn(fs, join(dirname(path), id, 'subagents'))).sort()) {
+    for (const line of (await tryRead(() => readLines(fs, file)))?.lines ?? [])
+      subagents.push(line);
+  }
+  return { id, ...main, subagents };
+}
+
+/** Keeps only the lines that a Cost counts, since tool results are most of a transcript's size. */
+async function readLines(fs: FileSystem, path: string): Promise<Pick<Raw, 'cwd' | 'lines'>> {
+  let cwd: string | undefined;
+  const lines: Line[] = [];
+  for await (const text of fs.lines(path)) {
+    const line = parseLine(text);
+    if (!line) continue;
+    if (cwd === undefined && typeof line.cwd === 'string') cwd = line.cwd;
+    if (line.type === 'assistant') lines.push(withoutContent(line));
+    else if (isHumanPrompt(line)) lines.push(line);
+  }
+  return { cwd, lines };
+}
+
+function withoutContent({ type, timestamp, isSidechain, message }: Line): Line {
+  return {
+    type,
+    timestamp,
+    isSidechain,
+    message: message && { id: message.id, model: message.model, usage: message.usage },
+  };
 }
 
 /**
@@ -93,7 +114,7 @@ async function readRaw(fs: FileSystem, path: string): Promise<Raw | null> {
  * A turn made only of copied messages adds no Working time.
  */
 function toSession(raw: Raw, context: AttributionContext, seen: Set<string>): Session | null {
-  const cwd = raw.lines.find((line) => typeof line.cwd === 'string')?.cwd;
+  const cwd = raw.cwd;
   if (cwd === undefined) return null;
   if (cwd !== context.checkout && !cwd.startsWith(`${context.worktreeRoot}/`)) return null;
   const main = raw.lines.filter((line) => !line.isSidechain);
@@ -109,18 +130,14 @@ function toSession(raw: Raw, context: AttributionContext, seen: Set<string>): Se
 }
 
 /** A live Session may be mid-write, so a line that doesn't parse is dropped, not fatal. */
-function parseLines(text: string | null): Line[] {
-  const lines: Line[] = [];
-  for (const raw of (text ?? '').split('\n')) {
-    if (!raw.trim()) continue;
-    try {
-      const line: unknown = JSON.parse(raw);
-      if (line && typeof line === 'object') lines.push(line as Line);
-    } catch {
-      continue;
-    }
+function parseLine(text: string): Line | null {
+  if (!text.trim()) return null;
+  try {
+    const line: unknown = JSON.parse(text);
+    return line && typeof line === 'object' ? (line as Line) : null;
+  } catch {
+    return null;
   }
-  return lines;
 }
 
 /** Claude Code writes one API message as several lines that repeat its `message.id` and usage. */
