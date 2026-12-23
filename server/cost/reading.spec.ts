@@ -7,7 +7,17 @@ function counted(issueId: string | null, model = 'claude-sonnet-5-5'): Attribute
     id: `s-${issueId}-${model}`,
     cwd: '/code/uaw.worktrees/feature/1',
     prompt: null,
-    usage: [{ model, input: 100, output: 10, cacheCreation: 0, cacheCreation1h: 0, cacheRead: 0 }],
+    usage: [
+      {
+        model,
+        longPrompt: false,
+        input: 100,
+        output: 10,
+        cacheCreation: 0,
+        cacheCreation1h: 0,
+        cacheRead: 0,
+      },
+    ],
     workingMs: 1_000,
     issueId,
   };
