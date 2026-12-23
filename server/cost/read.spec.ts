@@ -156,6 +156,28 @@ describe('the Cost of a Build ticket', () => {
     expect(mixed.tokens.cacheCreation).toBe(1000);
   });
 
+  it('prices a Haiku 5.5 request by its own prompt length, cache included', async () => {
+    const cwd = '/code/uaw.worktrees/feature/42';
+    const usage = (cacheRead: number) => ({
+      input_tokens: 1000,
+      output_tokens: 1000,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: cacheRead,
+    });
+    const reading = await costOf(
+      {
+        ...session('short', cwd, 'claude-haiku-5-5', usage(99_000)),
+        ...session('short-too', cwd, 'claude-haiku-5-5', usage(99_000)),
+        ...session('long', cwd, 'claude-haiku-5-5', usage(99_001)),
+      },
+      '42',
+    );
+    const short = 1000 * 0.1 + 1000 * 0.5 + 99_000 * 0.01;
+    const long = 1000 * 0.5 + 1000 * 2.5 + 99_001 * 0.05;
+    expect(reading.dollars).toBeCloseTo((2 * short + long) / 1_000_000, 9);
+    expect(reading.partial).toEqual([]);
+  });
+
   it('sums turn lengths from each human prompt to its last reply, not the wait between', async () => {
     const reading = await costOf(ticket42(), '42');
     const firstSession = 60_000 + 30_000;

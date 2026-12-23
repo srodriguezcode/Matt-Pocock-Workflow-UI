@@ -3,6 +3,8 @@ import type { CloseReason } from '#server/tracker/tracker.ts';
 
 export interface ModelUsage {
   model: string;
+  /** Long and short prompts are summed apart, because some models price them differently. */
+  longPrompt: boolean;
   input: number;
   output: number;
   cacheCreation: number;

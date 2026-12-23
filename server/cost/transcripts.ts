@@ -1,5 +1,6 @@
 import { basename, dirname, join } from 'node:path';
 import type { FileSystem } from '#server/core/fs.ts';
+import { isLongPrompt } from './prices.ts';
 import type { AttributionContext, ModelUsage, Session } from './session.ts';
 
 interface Line {
@@ -142,7 +143,7 @@ function parseLine(text: string): Line | null {
 
 /** Claude Code writes one API message as several lines that repeat its `message.id` and usage. */
 function usageOf(lines: Line[], seen: Set<string>): ModelUsage[] {
-  const byModel = new Map<string, Required<ModelUsage>>();
+  const byRate = new Map<string, Required<ModelUsage>>();
   for (const line of lines) {
     const message = line.message;
     if (line.type !== 'assistant' || !message?.usage || !message.model) continue;
@@ -160,8 +161,11 @@ function usageOf(lines: Line[], seen: Set<string>): ModelUsage[] {
     };
     /** Skips the `<synthetic>` messages Claude Code writes itself, which would read as unpriced. */
     if (Object.values(counts).every((n) => n === 0)) continue;
-    const total: Required<ModelUsage> = byModel.get(message.model) ?? {
+    const longPrompt = isLongPrompt(counts);
+    const key = `${message.model} ${longPrompt}`;
+    const total: Required<ModelUsage> = byRate.get(key) ?? {
       model: message.model,
+      longPrompt,
       input: 0,
       output: 0,
       cacheCreation: 0,
@@ -173,9 +177,9 @@ function usageOf(lines: Line[], seen: Set<string>): ModelUsage[] {
     total.cacheCreation += counts.cacheCreation;
     total.cacheCreation1h += counts.cacheCreation1h;
     total.cacheRead += counts.cacheRead;
-    byModel.set(message.model, total);
+    byRate.set(key, total);
   }
-  return [...byModel.values()];
+  return [...byRate.values()];
 }
 
 /** Each turn runs from its human prompt to the last assistant line before the next one. */
