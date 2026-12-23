@@ -186,6 +186,36 @@ describe('executeStart on a Frontier ticket', () => {
     }
   });
 
+  it('fetches again when another fetch moved the ref first', async () => {
+    const races = [
+      'error: fetching ref refs/remotes/origin/main failed: incorrect old value provided',
+      "error: cannot lock ref 'refs/remotes/origin/main': is at b2 but expected a1",
+    ];
+    for (const stderr of races) {
+      const w = world();
+      w.runner.on(['git', 'fetch'], { code: 1, stderr }, 1);
+      const events = await collect(ticketPlan(), w);
+      expect(last(events)).toMatchObject({ ok: true });
+      expect(rollbacks(events)).toEqual([]);
+      expect(w.runner.lines().filter((line) => line === 'git fetch origin')).toHaveLength(2);
+    }
+  });
+
+  it('gives up on a fetch that keeps losing, and never repeats any other failure', async () => {
+    const cases: [string, number][] = [
+      ['error: fetching ref x failed: incorrect old value provided', 3],
+      ['no network', 1],
+    ];
+    for (const [stderr, attempts] of cases) {
+      const w = world();
+      w.runner.on(['git', 'fetch'], { code: 1, stderr });
+      const events = await collect(ticketPlan(), w);
+      expect(events).toContainEqual(expect.objectContaining({ status: 'failed', stderr }));
+      expect(rollbacks(events)).toEqual(['release 613']);
+      expect(w.runner.lines().filter((line) => line === 'git fetch origin')).toHaveLength(attempts);
+    }
+  });
+
   it('keeps a reused branch and worktree on rollback', async () => {
     const w = world();
     w.runner.on(['osascript'], { code: 1, stderr: 'boom' });

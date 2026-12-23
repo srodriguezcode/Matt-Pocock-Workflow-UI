@@ -14,7 +14,9 @@ import {
   baseCheck,
   branchDelete,
   branchExists,
+  FETCH_TRIES,
   fetchOrigin,
+  lostRefRace,
   openTab,
   show,
   worktreeAdd,
@@ -104,7 +106,12 @@ export async function* executeStart(
       return null;
     },
     fetch: async () => {
-      await run(fetchOrigin);
+      let result = await exec(fetchOrigin);
+      for (let tries = 1; tries < FETCH_TRIES && lostRefRace(result); tries++) {
+        result = await exec(fetchOrigin);
+      }
+      const stderr = failure(fetchOrigin, result);
+      if (stderr !== null) throw new Error(stderr);
       return null;
     },
     prune: async () => {

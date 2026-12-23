@@ -1,4 +1,4 @@
-import { commandLine } from '#server/core/runner.ts';
+import { commandLine, type RunResult } from '#server/core/runner.ts';
 import { BOARD_PROMPT, TARGET_ENV } from '#server/session/constants.ts';
 
 export interface Cmd {
@@ -14,6 +14,16 @@ export const baseCheck = (base: string): Cmd => ({
 });
 
 export const fetchOrigin: Cmd = { command: 'git', args: ['fetch', 'origin'] };
+
+export const FETCH_TRIES = 3;
+
+/**
+ * Another fetch in the same repo moved the ref first, so this one exits 1 though nothing is wrong.
+ * The wording depends on the git version.
+ */
+export const lostRefRace = (result: RunResult): boolean =>
+  result.code !== 0 &&
+  /incorrect old value provided|cannot lock ref .* but expected/.test(result.stderr);
 
 export function worktreeAdd(path: string, branch: string, base: string | null): Cmd {
   const from = base === null ? [branch] : ['-b', branch, `origin/${base}`];
